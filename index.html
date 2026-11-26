@@ -103,12 +103,27 @@
   .memo .more audio { width: 100%; height: 38px; }
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--card2); color: var(--ink); margin-right: 6px; }
   .empty { color: var(--mute); font-size: 14px; text-align: center; padding: 14px; }
+  /* tabs + quick note */
+  .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+  .tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--mute); font-size: 15px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px; }
+  .tabs button svg { width: 16px; height: 16px; }
+  .tabs button[aria-selected="true"] { background: var(--card2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+  [hidden] { display: none !important; }
+  .seg { display: flex; gap: 8px; }
+  .seg button { flex: 1; min-height: 52px; border-radius: 14px; border: 1px solid var(--line); background: transparent; color: var(--mute); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15; }
+  .seg button small { font-size: 11px; font-weight: 500; opacity: .8; }
+  .seg button[aria-pressed="true"] { border-color: var(--tint); color: var(--ink); background: rgba(240, 138, 75, .14); }
+  .seg button[data-dest="finance"][aria-pressed="true"] { border-color: var(--ok); background: rgba(69, 192, 138, .14); }
+  .sendlabel { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); margin: 0 0 -6px; }
+  #note-text { min-height: 150px; }
+  .note-hint { font-size: 13px; color: var(--mute); margin: -4px 0 0; }
+  .memo .ic.task { color: var(--ink); } .memo .ic.fin { color: var(--ok); }
   footer { margin-top: auto; text-align: center; font-size: 13px; color: var(--mute); padding-top: 8px; }
 </style>
 </head>
 <body>
   <header>
-    <h1>Voice memo</h1>
+    <h1>Memo</h1>
     <span id="status" class="pill">Checking…</span>
   </header>
 
@@ -119,7 +134,33 @@
     <p id="link-msg" role="status"></p>
   </section>
 
-  <section class="card" aria-label="New memo">
+  <nav class="tabs" role="tablist" aria-label="Memo or note">
+    <button id="tab-voice" role="tab" type="button" aria-selected="true" aria-controls="voice-card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>Voice memo</button>
+    <button id="tab-note" role="tab" type="button" aria-selected="false" aria-controls="note-card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Quick note</button>
+  </nav>
+
+  <section class="card" id="note-card" role="tabpanel" aria-labelledby="tab-note" hidden>
+    <textarea id="note-text" placeholder="Type it out — the first line becomes the title"></textarea>
+    <p class="sendlabel">Send as</p>
+    <div class="seg" id="dest" role="group" aria-label="Send as">
+      <button type="button" data-dest="note" aria-pressed="true">Note<small>Self list</small></button>
+      <button type="button" data-dest="task" aria-pressed="false">Task<small>Self to-do</small></button>
+      <button type="button" data-dest="finance" aria-pressed="false">Finance<small>Money to-do</small></button>
+    </div>
+    <div class="chips" id="note-kinds" role="group" aria-label="Which Self list"></div>
+    <div class="when" id="due-row" hidden>
+      <label for="due">Due (optional)</label>
+      <input id="due" type="date">
+      <button id="due-clear" class="mini" type="button">None</button>
+    </div>
+    <p class="note-hint" id="note-hint"></p>
+    <div class="actions">
+      <button class="btn" id="note-clear" type="button">Clear</button>
+      <button class="btn main" id="note-save" type="button" disabled>Save to Self</button>
+    </div>
+  </section>
+
+  <section class="card" id="voice-card" role="tabpanel" aria-labelledby="tab-voice" aria-label="New memo">
     <input id="subject" class="subject" type="text" maxlength="140" placeholder="Subject (optional)" autocomplete="off">
     <div class="chips" id="types" role="group" aria-label="Type (optional)"></div>
     <div class="when">
@@ -172,6 +213,13 @@
   // Matches the Life Hub's Self lists: each type files the memo into Thoughts, Ideas, Reminders or Inspiration catch.
   const TYPES = ['Thought', 'Idea', 'Reminder', 'Inspiration'];
   const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>';
+  const TAB_LS = 'lifehub-memo-tab';
+  const MONEY_URL = WORKER + '/api/money/edit';
+  // Quick notes: a typed note files straight into one of the Life Hub's Self lists (capture kinds).
+  const LIST_NAME = { thought: 'Thoughts', idea: 'Ideas', reminder: 'Reminders', inspiration: 'Inspiration catch', research: 'Research', lookinto: 'Look into', learn: 'Learn' };
+  const NOTE_KINDS = [['thought', 'Thought'], ['idea', 'Idea'], ['reminder', 'Reminder'], ['inspiration', 'Inspiration'], ['research', 'Research'], ['lookinto', 'Look into'], ['learn', 'Learn']];
+  const TASK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></svg>';
+  const DOLLAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.8c0 5 10 2.6 10 8 0 2.3-2.2 3.7-5 3.7s-5.2-1.3-5.2-3.5"/></svg>';
   const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
   const $ = id => document.getElementById(id);
@@ -181,6 +229,9 @@
     timer: $('timer'), wave: $('wave'), rec: $('rec'), pause: $('pause'), pauseIc: $('pause-ic'), redo: $('redo'),
     hint: $('hint'), take: $('take'), play: $('play'), txWrap: $('tx-wrap'), tx: $('tx'),
     notes: $('notes'), clear: $('clear'), save: $('save'), recent: $('recent'), recentN: $('recent-n'),
+    tabVoice: $('tab-voice'), tabNote: $('tab-note'), voiceCard: $('voice-card'), noteCard: $('note-card'),
+    noteText: $('note-text'), dest: $('dest'), noteKinds: $('note-kinds'), dueRow: $('due-row'), due: $('due'),
+    dueClear: $('due-clear'), noteHint: $('note-hint'), noteClear: $('note-clear'), noteSave: $('note-save'),
   };
 
   /* ---------- small helpers ---------- */
@@ -341,14 +392,18 @@
       }
       const wrap = document.createElement('div'); wrap.className = 'memo' + (openRows.has(r.id) ? ' open' : '');
       const head = document.createElement('button'); head.type = 'button'; head.setAttribute('aria-expanded', openRows.has(r.id));
-      const ic = document.createElement('span'); ic.className = 'ic'; ic.innerHTML = r.seconds ? MIC : PEN;
+      const ic = document.createElement('span');
+      ic.className = 'ic' + (r.dest === 'task' ? ' task' : r.dest === 'finance' ? ' fin' : '');
+      ic.innerHTML = r.seconds ? MIC : r.dest === 'task' ? TASK : r.dest === 'finance' ? DOLLAR : PEN;
       const t = document.createElement('span'); t.className = 't';
       const b = document.createElement('b'); b.textContent = r.title;
       const sm = document.createElement('small');
-      sm.textContent = timeOf(r.loggedAt || r.createdAt) + (r.seconds ? ' · ' + clock(r.seconds) : ' · typed') + (r.memoType ? ' · ' + r.memoType : '');
+      const due = r.payload && r.payload.due ? ' · due ' + new Date(r.payload.due + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
+      const what = r.dest === 'task' ? ' · task' : r.dest === 'finance' ? ' · finance task' + (r.payload && r.payload.sheet === 'written' ? ' · on sheet' : '') : r.seconds ? ' · ' + clock(r.seconds) : ' · typed';
+      sm.textContent = timeOf(r.loggedAt || r.createdAt) + what + due + (r.memoType ? ' · ' + r.memoType : '');
       t.append(b, sm);
       const s = document.createElement('span'); s.className = 's ' + r.state;
-      s.textContent = r.state === 'ok' ? '✓ In Self' : r.state === 'bad' ? 'Retrying' : 'Waiting';
+      s.textContent = r.state === 'ok' ? (r.dest === 'finance' ? '✓ In Finance' : '✓ In Self') : r.state === 'bad' ? 'Retrying' : 'Waiting';
       if (r.error) { s.title = r.error; sm.textContent += ' · not sent: ' + r.error; }
       head.append(ic, t, s);
       const more = document.createElement('div'); more.className = 'more';
@@ -382,6 +437,7 @@
     try {
       for (const item of await qAll()) {
         try {
+          if (item.dest && item.dest !== 'memo') { await sendTyped(item); continue; }
           const audio = blobOf(item);
           if (audio && !item.fileId) {
             const r = await fetch(FILES_URL, {
@@ -427,6 +483,43 @@
       renderRecent();
     }
   }
+  // Quick notes: a note becomes a Self list capture; a task a Self to-do; a finance task a Self to-do
+  // homed on the Finance (Radall) card and written to the sheet's Task List, like Life Hub's own
+  // "+ Finance task" (the sheet skips a title it already has, so a retry never adds it twice).
+  async function sendTyped(item) {
+    const payload = item.payload;
+    if (item.dest === 'finance' && !payload.sheet) {
+      try {
+        const r = await fetch(MONEY_URL, {
+          method: 'POST', headers: { 'X-Sync-Key': KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ edits: [{ tab: 'Task List', appendTask: true, title: payload.title, ...(payload.due ? { due: payload.due } : {}), ...(payload.detail ? { note: payload.detail } : {}) }] }),
+        });
+        if (r.status === 401) throw new Error('wrong_key');
+        const out = await r.json().catch(() => ({}));
+        payload.sheet = out.ok && out.results && out.results[0] && out.results[0].ok ? 'written' : 'failed';
+      } catch (e) {
+        if (String(e.message) === 'wrong_key') throw e;
+        throw new Error('sheet unreachable');
+      }
+      payload.updatedAt = new Date().toISOString();
+      await qPut(item);
+    }
+    const state = item.dest === 'note' ? { captures: [payload] } : { self: [payload] };
+    const r2 = await fetch(STATE_URL, {
+      method: 'PUT', headers: { 'X-Sync-Key': KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state }),
+    });
+    if (r2.status === 401) throw new Error('wrong_key');
+    if (!r2.ok) throw new Error('save ' + r2.status);
+    const keep = readLs(RECENT_LS, []).filter(d => d.id !== item.id);
+    keep.unshift({ id: item.id, dest: item.dest, title: item.title, notes: item.notes, memoType: item.memoType,
+      createdAt: item.createdAt, loggedAt: item.loggedAt, payload, sentAt: Date.now() });
+    writeLs(RECENT_LS, keep.slice(0, 40));
+    await qDel(item.id);
+    sentHint(item.id, true);
+    setTimeout(heal, 80_000);
+  }
+
   // The Life Hub server reads, merges and rewrites its whole saved copy on every sync, and its storage
   // can serve a copy up to a minute old. A sync from another device right after a memo lands can
   // therefore write the memo back out. Memos are never removed from that copy on purpose, so any sent
@@ -440,18 +533,21 @@
     try {
       const r = await fetch(STATE_URL, { headers: { 'X-Sync-Key': KEY }, cache: 'no-store' });
       if (!r.ok) return;
-      const have = new Set((((await r.json()).state || {}).captures || []).map(c => c.id));
-      const lost = rows.filter(row => !have.has(row.id));
+      const st = (await r.json()).state || {};
+      const have = new Set([...(st.captures || []), ...(st.self || [])].map(c => c.id));
+      const lost = rows.filter(row => !have.has(row.id) && (!row.dest || row.dest === 'memo' || row.payload));
       if (!lost.length) return;
-      const captures = lost.map(row => ({
+      const typed = lost.filter(row => row.dest && row.dest !== 'memo');
+      const self = typed.filter(row => row.dest !== 'note').map(row => row.payload);
+      const captures = [...typed.filter(row => row.dest === 'note').map(row => row.payload), ...lost.filter(row => !row.dest || row.dest === 'memo').map(row => ({
         id: row.id, kind: 'voice', title: row.title, notes: row.notes || undefined,
         focusAreaId: 'self', status: 'inbox', createdAt: row.createdAt,
         loggedAt: row.loggedAt, memoType: row.memoType || undefined,
         audio: row.fileId ? { fileId: row.fileId, type: row.type || 'audio/mp4', seconds: Math.round(row.seconds || 0), size: row.size || 0 } : undefined,
-      }));
+      }))];
       const r2 = await fetch(STATE_URL, {
         method: 'PUT', headers: { 'X-Sync-Key': KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: { captures } }),
+        body: JSON.stringify({ state: self.length ? { captures, self } : { captures } }),
       });
       if (r2.ok) {
         const ids = new Set(lost.map(l => l.id));
@@ -669,6 +765,71 @@
       : KEY ? 'Saved — sending to Self…' : 'Saved on this phone. Link it to Life Hub to sync.';
     await renderRecent(); flush();
   });
+
+  /* ---------- tabs + quick note ---------- */
+  function showTab(which) {
+    const note = which === 'note';
+    ui.tabVoice.setAttribute('aria-selected', String(!note)); ui.tabNote.setAttribute('aria-selected', String(note));
+    ui.voiceCard.hidden = note; ui.noteCard.hidden = !note;
+    writeLs(TAB_LS, which);
+    if (note) setTimeout(() => ui.noteText.focus(), 30);
+  }
+  ui.tabVoice.addEventListener('click', () => { if (rec) return; showTab('voice'); });
+  ui.tabNote.addEventListener('click', () => { if (rec) { ui.hint.textContent = 'Stop recording first.'; return; } showTab('note'); });
+
+  let dest = 'note', noteKind = 'thought';
+  const SAVE_LABEL = { note: 'Save to Self', task: 'Add task', finance: 'Add to Finance' };
+  function refreshNote() {
+    [...ui.dest.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dest === dest)));
+    [...ui.noteKinds.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === noteKind)));
+    ui.noteKinds.hidden = dest !== 'note';
+    ui.dueRow.hidden = dest === 'note';
+    ui.noteSave.textContent = SAVE_LABEL[dest];
+    ui.noteSave.disabled = !ui.noteText.value.trim();
+    ui.noteHint.textContent = dest === 'note' ? 'Goes to Life Hub → Self → ' + LIST_NAME[noteKind] + '.'
+      : dest === 'task' ? 'Goes to Life Hub → Self as a to-do' + (ui.due.value ? ', on the calendar for its due day.' : '.')
+      : 'Goes to Life Hub’s Finance card and the money sheet’s Task List.';
+  }
+  for (const [id, label] of NOTE_KINDS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.dataset.kind = id; b.textContent = label;
+    b.addEventListener('click', () => { noteKind = id; refreshNote(); });
+    ui.noteKinds.append(b);
+  }
+  ui.dest.addEventListener('click', e => { const b = e.target.closest('button[data-dest]'); if (b) { dest = b.dataset.dest; refreshNote(); } });
+  ui.noteText.addEventListener('input', refreshNote);
+  ui.due.addEventListener('input', refreshNote);
+  ui.dueClear.addEventListener('click', () => { ui.due.value = ''; refreshNote(); });
+  ui.noteClear.addEventListener('click', () => {
+    if (ui.noteText.value.trim() && !confirm('Clear this note without saving?')) return;
+    ui.noteText.value = ''; ui.due.value = ''; refreshNote(); ui.noteText.focus();
+  });
+  ui.noteText.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ui.noteSave.click(); } });
+  ui.noteSave.addEventListener('click', async () => {
+    const text = ui.noteText.value.trim();
+    if (!text) return;
+    const created = new Date(), iso = created.toISOString(), ms = created.getTime();
+    const lines = text.split('\n');
+    let title = lines[0].trim(), detail = lines.slice(1).join('\n').trim();
+    if (title.length > 140) { detail = (title.slice(140) + (detail ? '\n' + detail : '')).trim(); title = title.slice(0, 140).trim() + '…'; }
+    const due = dest !== 'note' && ui.due.value ? ui.due.value : undefined;
+    const label = dest === 'note' ? (NOTE_KINDS.find(k => k[0] === noteKind) || [])[1] : '';
+    const payload = dest === 'note'
+      ? { id: 'cap-note-' + ms, kind: noteKind, title, notes: detail || undefined, focusAreaId: 'self', status: 'inbox', createdAt: iso }
+      : { id: 'self-note-' + ms, title, detail: detail || undefined, done: false, starred: false, createdAt: iso, updatedAt: iso,
+          ...(due ? { due } : {}), ...(dest === 'finance' ? { home: 'radall' } : {}) };
+    const item = { id: payload.id, dest, title, notes: detail, memoType: label, createdAt: iso, loggedAt: iso, payload };
+    await qPut(item);
+    ui.noteText.value = ''; ui.due.value = ''; refreshNote();
+    ui.noteHint.textContent = KEY ? 'Saved — sending…' : 'Saved on this phone. Link it to Life Hub to sync.';
+    await renderRecent(); await flush();
+    const left = (await qAll()).some(q => q.id === item.id);
+    const sent = readLs(RECENT_LS, []).find(d => d.id === item.id);
+    const onSheet = sent && sent.payload && sent.payload.sheet === 'written';
+    if (KEY) ui.noteHint.innerHTML = left ? 'Couldn’t send yet — it’s kept here and will retry.'
+      : '<b style="color:var(--ok)">✓ ' + (item.dest === 'finance' ? 'Added to Finance' + (onSheet ? ' and the sheet’s Task List' : ' (sheet didn’t take it — it’s on Life Hub)') : item.dest === 'task' ? 'Added to Self tasks' : 'Saved to ' + LIST_NAME[payload.kind]) + '</b>';
+  });
+  refreshNote();
+  showTab(readLs(TAB_LS, 'voice') === 'note' ? 'note' : 'voice');
 
   /* ---------- boot ---------- */
   drawWave();
